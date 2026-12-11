@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verificador de lanzamientos</title>
+<meta name="claude:search" content="Panel para preparar y revisar un lanzamiento con directo: se introducen fechas y enlaces, y el panel comprueba errores (enlaces sin UTM, fechas desordenadas, restos del lanzamiento anterior), genera el calendario de emails y WhatsApp y calcula la conversión de cada paso del embudo. Estilo de etiqueta de farmacia en verde esmeralda, rosa y negro. Parecido a un checklist de QA o un planificador de campañas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: herramienta de trabajo directa, sin adornos: cada error a la vista
+   IDEA: la etiqueta de un medicamento: datos, contraindicaciones y posología del lanzamiento
+   PICTURE: el bloque de control de calidad con el semáforo de errores, junto al formulario
+   COLOUR and TYPE: blanco, esmeralda, rosa pálido y negro; Schibsted Grotesk en todo
+   LAYOUT: caja partida en rectángulos: datos | control; calendario; embudo */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0b0b,#eef7f2);--mut:light-dark(#555,#9fb8ab);--em:#00a86b;--pk:light-dark(#ffd6e0,#3a1822);--line:light-dark(#0b0b0b,#2f4a3d);--soft:light-dark(#f2faf6,#0a2318);--err:light-dark(#c2183a,#ff7a94);--warn:light-dark(#9a5b00,#ffc266)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.05;text-wrap:balance}h2{font-size:24px;font-weight:800}
+.band{padding:clamp(24px,3.5vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;border-radius:0;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600}.btn.alt{background:transparent;color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.head{background:var(--em);color:#04140d}
+.head .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px}
+.head h1{font-size:clamp(32px,5vw,52px);font-weight:800}
+.head p{margin:10px 0 0;max-width:62ch;font-size:17px}
+.verdict{border:2px solid #04140d;background:#fff;color:#04140d;padding:12px 18px;min-width:220px}
+.verdict b{display:block;font-size:clamp(36px,6vw,56px);line-height:1;font-variant-numeric:tabular-nums}
+</style>
+<header class="band head">
+  <div class="wrap">
+    <div>
+      <h1>Verificador de lanzamientos</h1>
+      <p>Fechas, enlaces y mensajes de un lanzamiento con directo en un solo sitio. Comprueba los errores antes de que salgan, genera el calendario de comunicaciones y mide el embudo.</p>
+    </div>
+    <div class="verdict" aria-live="polite"><b id="vN">–</b><span id="vL">comprobando…</span></div>
+  </div>
+</header>
+
+<style>
+.box{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);border:2px solid var(--line)}
+.box>section{padding:clamp(18px,2.5vw,32px)}.box>section+section{border-left:2px solid var(--line);background:var(--pk)}
+@media(max-width:900px){.box{grid-template-columns:minmax(0,1fr)}.box>section+section{border-left:0;border-top:2px solid var(--line)}}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin-top:16px}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}}
+.f{display:flex;flex-direction:column;gap:4px}.f.w{grid-column:1/-1}
+.f label{font-size:13px;font-weight:600}
+.f input{min-height:44px;font-size:16px;padding:8px 10px;border:1.5px solid var(--line);border-radius:0;background:var(--bg)}
+.sub{margin:22px 0 0;font-size:15px;font-weight:800;border-top:1.5px solid var(--line);padding-top:14px}
+.sample{font-size:13px;color:var(--mut);margin:8px 0 0}
+.checks{list-style:none;margin:16px 0 0;padding:0}
+.checks li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 25%,transparent)}
+.checks i{font-style:normal;font-weight:800;width:24px;height:24px;display:grid;place-items:center;font-size:13px;color:#fff}
+.e i{background:var(--err)}.w i{background:var(--warn)}.o i{background:var(--em)}
+.checks small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+</style>
+<main class="band" style="padding-bottom:0">
+  <div class="wrap box">
+    <section>
+      <h2>Datos del lanzamiento</h2>
+      <p class="sample">Viene relleno con un lanzamiento de ejemplo inventado, con errores puestos a propósito (un replay del lanzamiento anterior y un pago sin https) para ver cómo los detecta.</p>
+      <form id="fm" class="grid" autocomplete="off">
+        <div class="f w"><label for="nombre">Nombre del lanzamiento</label><input id="nombre"></div>
+        <div class="f"><label for="anterior">Lanzamiento anterior (para detectar restos)</label><input id="anterior"></div>
+        <div class="f"><label for="campaign">utm_campaign esperado</label><input id="campaign"></div>
+        <div class="f"><label for="directo">Directo</label><input id="directo" type="datetime-local"></div>
+        <div class="f"><label for="cierre">Cierre de inscripciones / carrito</label><input id="cierre" type="datetime-local"></div>
+        <div class="f"><label for="replayFin">Fin del replay</label><input id="replayFin" type="datetime-local"></div>
+        <p class="sub f w">Enlaces</p>
+        <div class="f w"><label for="landing">Landing de registro</label><input id="landing" type="url" inputmode="url"></div>
+        <div class="f w"><label for="lDirecto">Sala del directo</label><input id="lDirecto" type="url" inputmode="url"></div>
+        <div class="f w"><label for="lReplay">Replay</label><input id="lReplay" type="url" inputmode="url"></div>
+        <div class="f w"><label for="lPago">Página de pago</label><input id="lPago" type="url" inputmode="url"></div>
+      </form>
+      <div class="acts">
+        <button class="btn alt" id="reset">Cargar ejemplo</button>
+        <button class="btn alt" id="json">Copiar JSON para el script</button>
+      </div>
+    </section>
+    <section>
+      <h2>Control de calidad</h2>
+      <ul class="checks" id="checks" aria-live="polite"></ul>
+    </section>
+  </div>
+</main>
+
+<style>
+.cal h2{margin-bottom:6px}.cal p.lead{margin:0 0 16px;color:var(--mut)}
+.msgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:0;border:2px solid var(--line)}
+.msg{padding:16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.msg header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.when{font-weight:800;white-space:nowrap}.ch{font-size:13px;font-weight:600;padding:2px 8px;border:1.5px solid var(--line);white-space:nowrap}
+.ch.wa{background:var(--em);color:#04140d;border-color:var(--em)}
+.msg p{margin:0;white-space:pre-wrap;font-size:15px;overflow-wrap:anywhere}
+.msg .flag{font-size:13px;color:var(--err);font-weight:600}
+.msg .cp{align-self:flex-start;min-height:44px;padding:0 12px;border:1.5px solid var(--line);background:transparent;font-size:14px}
+.msg.past{opacity:.55}
+</style>
+<section class="band cal">
+  <div class="wrap">
+    <h2>Calendario de comunicaciones</h2>
+    <p class="lead">Se recalcula a partir de las fechas. Cada mensaje lleva su enlace y se marca si queda en el pasado o después del cierre.</p>
+    <div class="msgs" id="msgs"></div>
+    <div class="acts"><button class="btn" id="csv">Copiar calendario (CSV)</button></div>
+  </div>
+</section>
+
+<style>
+.fun{background:var(--soft);border-top:2px solid var(--line)}
+.fun .wrap{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:32px}
+@media(max-width:800px){.fun .wrap{grid-template-columns:minmax(0,1fr)}}
+.steps{display:flex;flex-direction:column;gap:14px}
+.row{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) 92px;gap:12px;align-items:center}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 80px}.row .track{grid-column:1/-1;order:3}}
+.track{height:30px;border:1.5px solid var(--line);background:var(--bg);position:relative}
+.track span{position:absolute;inset:0 auto 0 0;background:var(--em)}
+.track em{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink)}
+.row.bad .track span{background:var(--err)}
+.pct{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pct small{display:block;font-weight:400;color:var(--mut);font-size:13px}
+.tip{margin:6px 0 0;font-weight:600}
+</style>
+<section class="band fun">
+  <div class="wrap">
+    <div>
+      <h2>Embudo</h2>
+      <p class="sample">Cifras de ejemplo. Cambia los datos reales y los objetivos de cada paso (la raya negra).</p>
+      <form id="ff" class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+        <div class="f"><label for="visitas">Visitas a la landing</label><input id="visitas" type="number" min="0"></div>
+        <div class="f"><label for="registros">Registros</label><input id="registros" type="number" min="0"></div>
+        <div class="f"><label for="asistentes">Asistentes al directo</label><input id="asistentes" type="number" min="0"></div>
+        <div class="f"><label for="ventas">Ventas</label><input id="ventas" type="number" min="0"></div>
+        <div class="f"><label for="o1">Objetivo registro %</label><input id="o1" type="number" min="0" max="100"></div>
+        <div class="f"><label for="o2">Objetivo asistencia %</label><input id="o2" type="number" min="0" max="100"></div>
+        <div class="f"><label for="o3">Objetivo venta %</label><input id="o3" type="number" min="0" max="100"></div>
+      </form>
+    </div>
+    <div>
+      <div class="steps" id="steps"></div>
+      <p class="tip" id="tip"></p>
+    </div>
+  </div>
+</section>
+<footer class="band" style="font-size:13px;color:var(--mut)"><div class="wrap">Construido con Claude Code. Los datos se guardan solo en este navegador. Para comprobar que cada enlace responde de verdad, usa el script de terminal del repositorio.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const toLocal=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const at=(days,h,m=0)=>{const d=new Date();d.setDate(d.getDate()+days);d.setHours(h,m,0,0);return toLocal(d)};
+const html=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SAMPLE=()=>({nombre:'Masterclass Oposiciones 2027',anterior:'Masterclass Marketing Digital',campaign:'opos27-masterclass',
+directo:at(10,19),cierre:at(13,23,59),replayFin:at(13,23,59),
+landing:'https://escuela-ejemplo.com/masterclass-opos?utm_source=meta&utm_campaign=opos27-masterclass',
+lDirecto:'https://escuela-ejemplo.com/directo-opos?utm_campaign=opos27-masterclass',
+lReplay:'https://escuela-ejemplo.com/replay-marketing?utm_campaign=mkt-masterclass',
+lPago:'http://escuela-ejemplo.com/pago-opos?utm_campaign=opos27-masterclass',
+visitas:4200,registros:1150,asistentes:310,ventas:41,o1:30,o2:30,o3:3});
+const F=['nombre','anterior','campaign','directo','cierre','replayFin','landing','lDirecto','lReplay','lPago','visitas','registros','asistentes','ventas','o1','o2','o3'];
+const LINKS={landing:'Landing',lDirecto:'Directo',lReplay:'Replay',lPago:'Pago'};
+let S;try{S=JSON.parse(localStorage.getItem('vl-state'))}catch(e){}
+if(!S)S=SAMPLE();
+const fill=()=>F.forEach(k=>$(k).value=S[k]??'');
+const read=()=>F.forEach(k=>S[k]=$(k).value);
+
+const T=[
+ {d:-7,h:10,m:0,c:'Email',l:'landing',t:'Te esperamos el {dia} a las {hora} en «{nombre}». Reserva tu plaza gratis: {enlace}'},
+ {d:-1,h:19,m:0,c:'Email',l:'lDirecto',t:'Mañana a las {hora}: «{nombre}». Guarda este enlace para entrar: {enlace}'},
+ {d:0,h:9,m:0,c:'Email',l:'lDirecto',t:'¡Hoy es el día! A las {hora} empezamos «{nombre}». Entra aquí: {enlace}'},
+ {rel:-60,c:'WhatsApp',l:'lDirecto',t:'En 1 hora empezamos «{nombre}» 🎙️ Entra desde aquí: {enlace}'},
+ {rel:-5,c:'WhatsApp',l:'lDirecto',t:'¡Estamos en directo! {enlace}'},
+ {d:1,h:9,m:0,c:'Email',l:'lReplay',t:'¿Te lo perdiste? Ya tienes la grabación de «{nombre}» hasta el {finReplay}: {enlace}'},
+ {close:-24*60,c:'Email',l:'lPago',t:'Últimas 24 horas para unirte. La inscripción cierra el {cierre}: {enlace}'},
+ {close:-120,c:'WhatsApp',l:'lPago',t:'Quedan 2 horas para cerrar inscripciones de «{nombre}»: {enlace}'}
+];
+const fmtD=d=>d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
+const fmtH=d=>d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+const fmtDH=d=>`${fmtD(d)} a las ${fmtH(d)}`;
+const dt=s=>{const d=s?new Date(s):null;return d&&!isNaN(d)?d:null};
+
+function messages(){
+  const D=dt(S.directo),C=dt(S.cierre),R=dt(S.replayFin);if(!D)return[];
+  return T.map(x=>{
+    let w;
+    if(x.rel!=null)w=new Date(D.getTime()+x.rel*6e4);
+    else if(x.close!=null){if(!C)return null;w=new Date(C.getTime()+x.close*6e4)}
+    else{w=new Date(D);w.setDate(w.getDate()+x.d);w.setHours(x.h,x.m,0,0)}
+    const text=x.t.replace('{dia}',fmtD(D)).replace('{hora}',fmtH(D)).replace('{nombre}',S.nombre||'—')
+      .replace('{finReplay}',R?fmtDH(R):'—').replace('{cierre}',C?fmtDH(C):'—').replace('{enlace}',S[x.l]||'[FALTA ENLACE]');
+    return {w,c:x.c,l:x.l,text,past:w<new Date(),after:C&&w>C};
+  }).filter(Boolean).sort((a,b)=>a.w-b.w);
+}
+
+function checks(M){
+  const out=[],e=(t,d)=>out.push(['e',t,d]),w=(t,d)=>out.push(['w',t,d]);
+  const D=dt(S.directo),C=dt(S.cierre),R=dt(S.replayFin),now=new Date();
+  if(!S.nombre.trim())e('Falta el nombre del lanzamiento');
+  if(!D)e('Falta la fecha del directo');else{
+    if(D<now)e('El directo está en el pasado',fmtDH(D));
+    if(D.getHours()<8||D.getHours()>=22)w('El directo es a una hora poco habitual',fmtH(D));
+  }
+  if(!C)e('Falta la fecha de cierre');else if(D&&C<D)e('El cierre es anterior al directo',fmtDH(C));
+  if(!R)w('Falta la fecha de fin del replay');else if(D&&R<=D)e('El replay termina antes del directo',fmtDH(R));
+  const seen={};
+  for(const k in LINKS){
+    const v=(S[k]||'').trim(),n=LINKS[k];
+    if(!v){e(`Falta el enlace de ${n}`);continue}
+    let u;try{u=new URL(v)}catch(x){e(`El enlace de ${n} no es una URL válida`,v);continue}
+    if(u.protocol!=='https:')e(`El enlace de ${n} no usa https`,v);
+    const c=u.searchParams.get('utm_campaign');
+    if(!c)w(`El enlace de ${n} no lleva utm_campaign`,v);
+    else if(S.campaign&&c!==S.campaign)e(`utm_campaign distinto en ${n}`,`Tiene «${c}» y se espera «${S.campaign}»`);
+    if(/\s/.test(v))e(`El enlace de ${n} contiene espacios`,v);
+    const base=u.origin+u.pathname;if(seen[base])e(`${n} y ${seen[base]} apuntan a la misma página`,base);else seen[base]=n;
+  }
+  const prev=(S.anterior||'').trim().toLowerCase();
+  if(prev){
+    const cur=S.nombre.toLowerCase();
+    const slug=prev.split(/\s+/).filter(x=>x.length>4&&!cur.includes(x));
+    for(const k in LINKS){const v=(S[k]||'').toLowerCase();const hit=slug.find(s=>v.includes(s.normalize('NFD').replace(/\p{M}/gu,'')));if(hit)e(`Posible resto del lanzamiento anterior en ${LINKS[k]}`,`El enlace contiene «${hit}»`)}
+    if(S.nombre.toLowerCase()===prev)e('El nombre coincide con el del lanzamiento anterior');
+  }
+  const past=M.filter(m=>m.past).length,after=M.filter(m=>m.after).length;
+  if(past)w(`${past} mensaje${past>1?'s':''} del calendario ya ha${past>1?'n':''} pasado`);
+  if(after)e(`${after} mensaje${after>1?'s':''} programado${after>1?'s':''} después del cierre`);
+  if(!out.length)out.push(['o','Todo correcto','Fechas, enlaces y calendario sin errores detectados']);
+  return out;
+}
+
+function funnel(){
+  const n=k=>Math.max(0,+S[k]||0);
+  const st=[['Visita → registro',n('registros'),n('visitas'),n('o1')],['Registro → asistencia',n('asistentes'),n('registros'),n('o2')],['Asistencia → venta',n('ventas'),n('asistentes'),n('o3')]];
+  let worst=null;
+  $('steps').innerHTML=st.map(([l,a,b,o],i)=>{
+    const p=b?a/b*100:0,ratio=o?p/o:1,bad=b&&ratio<1;if(b&&(!worst||ratio<worst.r))worst={l,r:ratio,p,o};
+    const sc=Math.max(o*1.6,p,1);
+    return `<div class="row${bad?' bad':''}"><strong>${l}</strong><div class="track" aria-hidden="true"><span style="width:${Math.min(100,p/sc*100)}%"></span><em style="left:${Math.min(100,o/sc*100)}%"></em></div><div class="pct">${p.toFixed(1)} %<small>obj. ${o} %</small></div></div>`;
+  }).join('');
+  const tot=n('visitas')?n('ventas')/n('visitas')*100:0;
+  $('tip').textContent=worst?(worst.r<1?`Paso más flojo: ${worst.l.toLowerCase()} (${worst.p.toFixed(1)} % frente a ${worst.o} %). Conversión total: ${tot.toFixed(2)} %.`:`Todos los pasos cumplen su objetivo. Conversión total: ${tot.toFixed(2)} %.`):'Introduce las cifras del embudo.';
+}
+
+let M=[];
+function render(){
+  read();try{localStorage.setItem('vl-state',JSON.stringify(S))}catch(e){}
+  M=messages();
+  $('msgs').innerHTML=M.length?M.map((m,i)=>`<article class="msg${m.past?' past':''}"><header><span class="when">${html(fmtD(m.w))}, ${html(fmtH(m.w))}</span><span class="ch${m.c==='WhatsApp'?' wa':''}">${m.c}</span></header><p>${html(m.text)}</p>${m.after?'<span class="flag">Después del cierre</span>':''}${m.past?'<span class="flag">Ya ha pasado</span>':''}<button class="cp" data-i="${i}">Copiar texto</button></article>`).join(''):'<p style="padding:16px;margin:0">Indica la fecha del directo para generar el calendario.</p>';
+  const C=checks(M),errs=C.filter(c=>c[0]==='e').length,warns=C.filter(c=>c[0]==='w').length;
+  $('checks').innerHTML=C.map(([t,a,b])=>`<li class="${t}"><i aria-hidden="true">${t==='e'?'!':t==='w'?'?':'✓'}</i><div>${html(a)}${b?`<small>${html(b)}</small>`:''}</div></li>`).join('');
+  $('vN').textContent=errs||'OK';
+  $('vL').textContent=errs?`error${errs>1?'es':''} que bloquean${warns?` · ${warns} aviso${warns>1?'s':''}`:''}`:(warns?`listo, con ${warns} aviso${warns>1?'s':''}`:'listo para lanzar');
+  funnel();
+}
+async function copy(btn,text,label){try{await navigator.clipboard.writeText(text);btn.textContent='¡Copiado!'}catch(e){btn.textContent='No se pudo copiar'}setTimeout(()=>btn.textContent=label,1600)}
+$('fm').addEventListener('input',render);$('ff').addEventListener('input',render);
+$('fm').addEventListener('submit',e=>e.preventDefault());$('ff').addEventListener('submit',e=>e.preventDefault());
+$('reset').addEventListener('click',()=>{S=SAMPLE();fill();render()});
+$('msgs').addEventListener('click',e=>{const b=e.target.closest('.cp');if(b)copy(b,M[+b.dataset.i].text,'Copiar texto')});
+$('csv').addEventListener('click',e=>{const q=s=>'"'+String(s).replace(/"/g,'""')+'"';copy(e.currentTarget,['fecha;hora;canal;mensaje',...M.map(m=>[m.w.toLocaleDateString('es-ES'),fmtH(m.w),m.c,q(m.text)].join(';'))].join('\n'),'Copiar calendario (CSV)')});
+$('json').addEventListener('click',e=>{const o={nombre:S.nombre,utm_campaign:S.campaign,enlaces:{}};for(const k in LINKS)o.enlaces[LINKS[k].toLowerCase()]=S[k];copy(e.currentTarget,JSON.stringify(o,null,2),'Copiar JSON para el script')});
+fill();render();
+}
+</script>
+</body>
+</html>
